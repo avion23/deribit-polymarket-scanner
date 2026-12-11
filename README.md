@@ -4,7 +4,7 @@ Compares Polymarket crypto binary markets against Deribit options-implied probab
 
 ## What it does
 
-Scans Polymarket for BTC/ETH binary markets, fetches the Deribit vol surface (calls, puts, and per-expiry forward prices), and prices each market with the matching model:
+Scans Polymarket for BTC and ETH binary markets, builds a vol surface from Deribit option quotes and per-expiry forwards, and prices each market by payoff type:
 
 | Market type | Example | Model |
 |---|---|---|
@@ -12,34 +12,27 @@ Scans Polymarket for BTC/ETH binary markets, fetches the Deribit vol surface (ca
 | Range market | "Will BTC be between $80K–$82K on May 10?" | Digital call spread |
 | Barrier / one-touch | "Will BTC reach $150K in 2026?" | GBM first-passage (Reiner-Rubinstein) |
 
-For each market the scanner reports:
-
-- **PM price** — Polymarket Gamma YES outcome price
-- **Deribit-implied probability** — from the vol surface
-- **Edge** — PM price minus Deribit-implied (%)
-- **Action** — `BUY_YES` or `BUY_NO`
-- **Cost / monthly return / APY**
-- **Liquidity** — Gamma-reported market liquidity ($)
+For each matched market the scanner reports the Polymarket Gamma YES price, Deribit-implied probability, **Edge** (`PM price - Deribit-implied`: positive signals `BUY_NO`, negative signals `BUY_YES`), return/APY, and Gamma-reported liquidity ($).
 
 ## Usage
 
+Install dependencies:
+
 ```bash
-# Install dependencies
 python3 -m pip install -r requirements.txt
+```
 
-# Optional: LLM fallback requires configuring a DSPy LM externally via dspy.configure(lm=...)
-python3 -m pip install dspy-ai
+Run a scan or continuous polling loop:
 
-# Run with defaults (min edge 3%, min liquidity $10K)
+```bash
 python3 scripts/deribit_scanner.py
-
-# Custom thresholds
 python3 scripts/deribit_scanner.py --min-edge 5 --min-liquidity 10000
-
-# Disable LLM fallback, run continuously every 10 minutes
 python3 scripts/deribit_scanner.py --no-llm --loop --interval 600
+```
 
-# Run tests
+Run tests:
+
+```bash
 PYTHONPATH=src python3 -m pytest
 ```
 
@@ -49,27 +42,26 @@ PYTHONPATH=src python3 -m pytest
 |---|---|---|
 | `--min-edge` | `3.0` | Minimum edge % to display |
 | `--min-liquidity` | `10000` | Minimum Polymarket liquidity ($) |
-| `--no-llm` | off | Use regex-only market matching (no DSPy) |
+| `--no-llm` | off | Regex-only market matching (LLM fallback requires optional `dspy-ai` and a configured DSPy LM) |
 | `--loop` | off | Run continuously |
 | `--interval` | `600` | Seconds between scans (with `--loop`) |
-| `--risk-free-rate` | `0.05` | Continuously compounded rate used in barrier/one-touch GBM drift |
+| `--risk-free-rate` | `0.05` | Continuously compounded rate for barrier/one-touch GBM drift |
 | `-v`, `--verbose` | off | Verbose logging |
 
 ## Data sources
 
-Both APIs are public and require no authentication.
+Both APIs are public and require no authentication:
 
-- **Polymarket** — Gamma `/events` endpoint, filtered to crypto markets
-- **Deribit** — `/public/get_index_price` and `/public/get_book_summary_by_currency` for spot and option chain quotes
+- **Polymarket** — Gamma `/events` endpoint filtered to crypto markets
+- **Deribit** — `/public/get_index_price` and `/public/get_book_summary_by_currency`
 
 ## Caveats
 
-This is a pricing tool, not an arbitrage bot: edge is statistical, not risk-free.
+This is a statistical pricing tool, not risk-free arbitrage.
 
-- **Hedging cost**: Polymarket trades binary outcomes; Deribit trades vanilla options. Replicating a digital with a call/put spread introduces pin risk near expiry.
-- **Vol surface extrapolation**: Deribit has finite strike coverage. Probabilities for extreme strikes are extrapolated and marked with `~` — treat these as rough estimates.
-- **Barrier pricing**: Reiner-Rubinstein assumes continuous GBM monitoring. Polymarket barrier markets resolve on 1-minute candles, so the modelled probability will be slightly higher than realised.
-- **Settlement basis risk**: Polymarket uses its own oracle; Deribit settles on its BTC/ETH index. These can diverge at expiry, especially around exchange outages or low-liquidity windows.
-- **Vol surface staleness**: Deribit vol quotes are fetched at scan time. Fast-moving markets can make the snapshot stale within minutes.
+- **Hedging cost**: Polymarket settles binary outcomes while Deribit trades vanilla options; spread replication carries pin risk near expiry.
+- **Vol surface extrapolation**: Probabilities for strikes outside Deribit's quoted grid are extrapolated and marked `~`.
+- **Barrier monitoring bias**: Reiner-Rubinstein assumes continuous GBM monitoring, whereas Polymarket barrier markets resolve on 1-minute candles, so the continuous model slightly overstates touch probability.
+- **Basis and staleness**: Polymarket's resolution oracle can diverge from Deribit's index, and vol snapshots age quickly in fast markets.
 
-The scanner is read-only and never opens, modifies, or closes positions. (`PolymarketAPI` also includes authenticated trading helpers, which default to `DRY_RUN=true`.)
+The scanner is read-only and never opens, modifies, or closes positions.
