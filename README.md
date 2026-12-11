@@ -9,7 +9,7 @@ Scans Polymarket for BTC and ETH binary markets, builds a vol surface from Derib
 | Market type | Example | Model |
 |---|---|---|
 | Digital option | "Will BTC be above $100K on Dec 31?" | N(d₂) via Black-Scholes |
-| Range market | "Will BTC be between $80K–$82K on May 10?" | Digital call spread |
+| Range market | "Will BTC be between $80K and $82K on May 10?" | Digital call spread |
 | Barrier / one-touch | "Will BTC reach $150K in 2026?" | GBM first-passage (Reiner-Rubinstein) |
 
 For each matched market the scanner reports the Polymarket Gamma YES price, Deribit-implied probability, **Edge** (`PM price - Deribit-implied`: positive signals `BUY_NO`, negative signals `BUY_YES`), return/APY, and Gamma-reported liquidity ($).
